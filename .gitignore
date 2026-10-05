@@ -33,3 +33,6 @@ go.work.sum
 
 # Local build output
 /bin/
+
+# Local task notes
+/tasks/
