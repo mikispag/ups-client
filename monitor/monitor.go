@@ -210,6 +210,7 @@ func (m *Monitor) Run(ctx context.Context) error {
 				if ctx.Err() != nil {
 					return nil
 				}
+				m.log.Debug("reconnect failed", "err", err, "backoff", backoff)
 				m.markCommBad(ctx, fmt.Sprintf("connect: %v", err))
 				continue
 			}
@@ -297,6 +298,10 @@ func (m *Monitor) tryConnect(ctx context.Context) error {
 		m.closeConn()
 		return errors.New("empty ups.status")
 	}
+	if tokens.Has("WAIT") {
+		m.closeConn()
+		return errors.New("ups.status is WAIT (driver initializing)")
+	}
 	snap := Snapshot{
 		UPS:    m.cfg.UPS,
 		Status: rawStatus,
@@ -334,6 +339,9 @@ func (m *Monitor) pollStatus(ctx context.Context) error {
 	tokens := nut.ParseStatus(raw)
 	if len(tokens) == 0 {
 		return errors.New("empty ups.status")
+	}
+	if tokens.Has("WAIT") {
+		return errors.New("ups.status is WAIT (driver initializing)")
 	}
 	snap := m.last
 	snap.Status = raw
@@ -397,6 +405,9 @@ func (m *Monitor) refreshVars(ctx context.Context) error {
 	tokens := nut.ParseStatus(raw)
 	if len(tokens) == 0 {
 		return errors.New("empty ups.status")
+	}
+	if tokens.Has("WAIT") {
+		return errors.New("ups.status is WAIT (driver initializing)")
 	}
 	snap := Snapshot{UPS: m.cfg.UPS, Status: raw, Tokens: tokens.Tokens(), Vars: vars, Time: time.Now()}
 	m.diffAndEmit(ctx, snap, tokens)
@@ -509,6 +520,8 @@ func (m *Monitor) markCommBad(ctx context.Context, reason string) {
 		snap := m.last
 		snap.Time = now
 		m.emit(ctx, Event{Kind: EventCommBad, Snapshot: snap, Previous: m.last, Message: "communication lost: " + reason})
+	} else if reason != "" {
+		m.log.Debug("comm still bad", "reason", reason)
 	}
 	if !m.noCommEmitted && m.cfg.NoCommThreshold > 0 && now.Sub(m.commBadSince) >= m.cfg.NoCommThreshold {
 		snap := m.last

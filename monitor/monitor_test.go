@@ -613,6 +613,62 @@ func TestMonitorRejectsEmptyStatus(t *testing.T) {
 	}
 }
 
+func TestMonitorRejectsWaitStatus(t *testing.T) {
+	for _, operation := range []string{"connect", "status", "snapshot"} {
+		t.Run(operation, func(t *testing.T) {
+			m, rs, fc := newMonitorWithStatus(t, "OL ALARM")
+			ctx := context.Background()
+			if operation != "connect" {
+				if err := m.tryConnect(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fc.statusSeq = []string{"WAIT"}
+			var err error
+			switch operation {
+			case "connect":
+				err = m.tryConnect(ctx)
+			case "status":
+				err = m.pollStatus(ctx)
+			case "snapshot":
+				err = m.refreshVars(ctx)
+			}
+			if err == nil {
+				t.Error("WAIT status accepted as healthy snapshot")
+			}
+			if slices.Contains(rs.Kinds(), EventNotAlarm) {
+				t.Errorf("WAIT status cleared a real alarm: %v", rs.Kinds())
+			}
+			if slices.Contains(rs.Kinds(), EventCommOK) {
+				t.Errorf("WAIT status emitted COMMOK: %v", rs.Kinds())
+			}
+		})
+	}
+}
+
+func TestMonitorWaitStatusDuringOutageDoesNotEmitCommOK(t *testing.T) {
+	m, rs, fc := newMonitorWithStatus(t, "OL")
+	ctx := context.Background()
+	if err := m.tryConnect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m.handleConnErr(ctx, "status", io.EOF)
+	if !slices.Contains(rs.Kinds(), EventCommBad) {
+		t.Fatalf("expected COMMBAD: %v", rs.Kinds())
+	}
+	fc.statusSeq = []string{"WAIT"}
+	err := m.tryConnect(ctx)
+	if err == nil {
+		t.Fatal("tryConnect succeeded with WAIT status")
+	}
+	if slices.Contains(rs.Kinds(), EventCommOK) {
+		t.Errorf("tryConnect with WAIT status emitted COMMOK: %v", rs.Kinds())
+	}
+	if !m.commBad {
+		t.Error("tryConnect with WAIT cleared commBad state")
+	}
+}
+
 func TestMonitorBulkRefreshMissingStatus(t *testing.T) {
 	for _, failGet := range []error{nil, io.EOF} {
 		t.Run(fmt.Sprint(failGet), func(t *testing.T) {
