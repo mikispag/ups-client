@@ -161,7 +161,7 @@ func (c *Config) applyDefaults() {
 		c.Monitor.SnapshotInterval = 30 * time.Second
 	}
 	if c.Monitor.NoCommThreshold == 0 {
-		c.Monitor.NoCommThreshold = 60 * time.Second
+		c.Monitor.NoCommThreshold = 120 * time.Second
 	}
 	if c.Monitor.ReplBattDebounce == 0 {
 		c.Monitor.ReplBattDebounce = 600 * time.Second

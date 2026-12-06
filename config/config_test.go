@@ -172,7 +172,7 @@ func TestExplicitZeroThresholds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if defaults.Monitor.NoCommThreshold != time.Minute || defaults.Monitor.ReplBattDebounce != 10*time.Minute || defaults.Monitor.AlarmDebounce != time.Minute {
+	if defaults.Monitor.NoCommThreshold != 2*time.Minute || defaults.Monitor.ReplBattDebounce != 10*time.Minute || defaults.Monitor.AlarmDebounce != time.Minute {
 		t.Fatalf("omitted thresholds must retain defaults: %+v", defaults.Monitor)
 	}
 }

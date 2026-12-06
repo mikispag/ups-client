@@ -256,10 +256,10 @@ When `server_name` is omitted, TLS verifies the host from `nut.address`. CA cert
 monitor:
   status_interval: 2s        # ups.status polling cadence (>= 500ms)
   snapshot_interval: 30s     # bulk LIST VAR cadence
-  nocomm_threshold: 60s      # sustained loss before NOCOMM; 0s disables
+  nocomm_threshold: 120s     # sustained loss before NOCOMM; 0s disables
   replbatt_debounce: 600s    # hold RB before REPLBATT; 0s emits immediately
   alarm_debounce: 60s        # hold ALARM before notification; 0s emits immediately
-  reconnect_backoff: 1s      # initial backoff; doubles, caps at 30s
+  reconnect_backoff: 1s      # initial backoff; doubles, caps at 5s
 ```
 
 `status_interval=2s` matches `upsd`'s default `pollinterval`. Going lower wastes CPU and risks `DATA-STALE`.

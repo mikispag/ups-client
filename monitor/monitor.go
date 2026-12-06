@@ -114,7 +114,7 @@ type Config struct {
 	NoCommThreshold  time.Duration // sustained comm-bad before NOCOMM fires
 	ReplBattDebounce time.Duration // grace period to swallow APC BX RB flapping
 	AlarmDebounce    time.Duration // grace period to swallow APC BX ALARM blips
-	ReconnectBackoff time.Duration // initial reconnect backoff (caps at 30s)
+	ReconnectBackoff time.Duration // initial reconnect backoff (caps at 5s unless larger)
 }
 
 // tokenEdge maps a status token to the events emitted when it enters or
@@ -190,7 +190,7 @@ func (m *Monitor) Run(ctx context.Context) error {
 	defer snapTicker.Stop()
 
 	backoff := m.cfg.ReconnectBackoff
-	const maxBackoff = 30 * time.Second
+	maxBackoff := max(5*time.Second, m.cfg.ReconnectBackoff)
 
 	for {
 		if ctx.Err() != nil {
@@ -198,12 +198,15 @@ func (m *Monitor) Run(ctx context.Context) error {
 		}
 		if m.conn == nil {
 			if m.commBad {
-				if !m.waitReconnect(ctx, backoff) {
+				ok, early := m.waitReconnect(ctx, backoff)
+				if !ok {
 					return nil
 				}
-				backoff *= 2
-				if backoff > maxBackoff {
-					backoff = maxBackoff
+				if !early {
+					backoff *= 2
+					if backoff > maxBackoff {
+						backoff = maxBackoff
+					}
 				}
 			}
 			if err := m.tryConnect(ctx); err != nil {
@@ -235,25 +238,29 @@ func (m *Monitor) Run(ctx context.Context) error {
 	}
 }
 
-func (m *Monitor) waitReconnect(ctx context.Context, backoff time.Duration) bool {
-	retry := time.NewTimer(backoff)
-	defer retry.Stop()
-	var noComm <-chan time.Time
+// waitReconnect sleeps until the next reconnect attempt or until the NOCOMM
+// threshold deadline arrives, whichever comes first. Returning early on the
+// NOCOMM deadline lets Run probe the connection before escalating to NOCOMM so
+// recoveries during a backoff wait do not trigger false NOCOMM alerts.
+func (m *Monitor) waitReconnect(ctx context.Context, backoff time.Duration) (ok, early bool) {
+	wait := backoff
 	if !m.noCommEmitted && m.cfg.NoCommThreshold > 0 {
-		timer := time.NewTimer(time.Until(m.commBadSince.Add(m.cfg.NoCommThreshold)))
-		defer timer.Stop()
-		noComm = timer.C
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return false
-		case <-retry.C:
-			return true
-		case <-noComm:
-			m.markCommBad(ctx, "")
-			noComm = nil
+		untilNoComm := time.Until(m.commBadSince.Add(m.cfg.NoCommThreshold))
+		if untilNoComm <= 0 {
+			return ctx.Err() == nil, true
 		}
+		if untilNoComm < wait {
+			wait = untilNoComm
+			early = true
+		}
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false, false
+	case <-timer.C:
+		return true, early
 	}
 }
 

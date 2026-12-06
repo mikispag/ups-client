@@ -28,7 +28,7 @@ monitor:
   # (battery.charge, runtime, load, etc.) fresh.
   snapshot_interval: 30s
   # Sustained communication-bad time after which NOCOMM fires. Set to 0 to disable.
-  nocomm_threshold: 60s
+  nocomm_threshold: 120s
   # Hold the RB token this long before emitting REPLBATT. APC BX-series
   # firmwares are known to flap; 600s smooths that out.
   replbatt_debounce: 600s
@@ -37,7 +37,7 @@ monitor:
   # self-tests; 60s suppresses those without delaying real alarms much.
   # When ALARM is confirmed, ups.alarm is fetched and surfaced via {{.Alarm}}.
   alarm_debounce: 60s
-  # Initial reconnect backoff (caps at 30s).
+  # Initial reconnect backoff (doubles, caps at 5s unless set higher).
   reconnect_backoff: 1s
 
 notifications:

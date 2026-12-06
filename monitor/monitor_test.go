@@ -520,6 +520,48 @@ func TestMonitorNoCommDuringReconnectWait(t *testing.T) {
 	}
 }
 
+func TestMonitorProbesBeforeNoComm(t *testing.T) {
+	rs := &recordingSink{}
+	fc := &fakeConn{statusSeq: []string{"OL"}, listVars: map[string]string{"battery.charge": "100"}}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+
+	sink := SinkFunc(func(ctx context.Context, e Event) {
+		rs.Dispatch(ctx, e)
+		if e.Kind == EventCommOK {
+			cancel()
+		}
+	})
+
+	var calls int
+	m := New(Config{
+		UPS:              "ups",
+		StatusInterval:   50 * time.Millisecond,
+		SnapshotInterval: time.Hour,
+		ReconnectBackoff: time.Hour,
+		NoCommThreshold:  20 * time.Millisecond,
+	}, func(context.Context) (Conn, error) {
+		calls++
+		if calls == 1 {
+			return nil, &nut.ProtocolError{Code: "DATA-STALE"}
+		}
+		return fc, nil
+	}, sink, nil)
+
+	if err := m.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if calls < 2 {
+		t.Fatalf("expected reconnect probe at NOCOMM deadline, got %d dial calls", calls)
+	}
+	if slices.Contains(rs.Kinds(), EventNoComm) {
+		t.Errorf("emitted false NOCOMM despite healthy probe: %v", rs.Kinds())
+	}
+	if !slices.Contains(rs.Kinds(), EventCommOK) {
+		t.Errorf("expected COMMOK after healthy probe: %v", rs.Kinds())
+	}
+}
+
 func TestMonitorCancelledBeforeRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
